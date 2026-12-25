@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: Austfi/mountain-windninja-app
-          ref: c9b92ae49bab34c21fbdd2f90c07c1742f20d6b2
+          ref: 65170f67328da930e9c7bfe1eb6186f6fe603ab0
           persist-credentials: false
           sparse-checkout: qa
       - uses: actions/setup-python@v6
