@@ -1,0 +1,40 @@
+name: Verify published Breckenridge 3D wind
+on:
+  push:
+    branches: [ci/breckenridge-particles]
+    paths: ['.github/workflows/verify-particle-page.yml']
+permissions:
+  contents: read
+jobs:
+  live-map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Austfi/mountain-windninja-app
+          ref: c9b92ae49bab34c21fbdd2f90c07c1742f20d6b2
+          persist-credentials: false
+          sparse-checkout: qa
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Exercise the live map on desktop and phone
+        run: |
+          python -m pip install playwright==1.55.0 pillow
+          python -m playwright install chromium --only-shell
+          python qa/particles_test.py https://austfi.github.io/breckenridge-wind/particles/ --screenshots ui
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for device in ["mobile", "desktop"]:
+              data=json.loads(Path(f"ui/{device}.json").read_text())
+              assert "WindNinja 4.0.0" in data["version"] and data["passed"]
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-particle-report
+          path: ui/
+          retention-days: 3
+          if-no-files-found: ignore
