@@ -1,0 +1,79 @@
+name: Test the Breckenridge particles
+on:
+  push:
+    branches: [ci/breckenridge-particles]
+    paths: ['.github/workflows/breck-particles.yml']
+permissions:
+  contents: read
+env:
+  SOURCE: 15ae53b97ebb1a6e7ddb42c19725e41cbbffeaeb
+  ROUTE: breckenridge-wind/particles
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Austfi/mountain-windninja-app
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+          path: app
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build the fork using its locked dependencies
+        working-directory: app/frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npx vite build --config vite.breck.config.ts --mode demo
+          test -s dist-breck/index.html
+          du -sh dist-breck
+      - name: Verify rendering and fallback
+        run: |
+          python -m pip install playwright==1.55.0 pillow
+          python -m playwright install chromium --only-shell
+          mkdir -p "test/breckenridge-wind"
+          cp -R app/frontend/dist-breck "test/$ROUTE"
+          python -m http.server 8000 --bind 127.0.0.1 --directory test >/tmp/serve.log 2>&1 &
+          python app/qa/particles_test.py "http://127.0.0.1:8000/$ROUTE/" --screenshots ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: particle-browser-report
+          path: ui/
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: particle-view
+          path: app/frontend/dist-breck/
+          if-no-files-found: error
+          retention-days: 3
+  stage:
+    needs: bundle
+    if: github.repository == 'Austfi/austfi.github.io' && github.ref == 'refs/heads/ci/breckenridge-particles'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: particle-view
+          path: ${{ runner.temp }}/particles
+      - name: Stage verified web assets only on the build branch
+        run: |
+          test -s "$RUNNER_TEMP/particles/index.html"
+          test -z "$(find "$RUNNER_TEMP/particles" -type l -print -quit)"
+          if test -d "$ROUTE"; then git rm -r -- "$ROUTE"; fi
+          cp -R "$RUNNER_TEMP/particles" "$ROUTE"
+          git add --force -- "$ROUTE/"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Stage particle view from $SOURCE" -- "$ROUTE/"
+          git push origin HEAD:refs/heads/ci/breckenridge-particles
